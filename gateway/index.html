@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Glynac Backend Ingestion Platform</title>
+  <style>
+    :root {
+      --bg: #080d1a; --panel: #11182c; --border: #243356; --text: #e6ecf8;
+      --muted: #8ea1c7; --blue: #38bdf8; --orange: #f97316; --purple: #a855f7; --green: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { padding: 22px 28px; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    h1 { margin: 0; font-size: 20px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    main { max-width: 1380px; margin: 0 auto; padding: 22px 24px; display: grid; gap: 18px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+    .title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(34,197,94,.16); color: #4ade80; }
+    .pill.down { background: rgba(239,68,68,.18); color: #f87171; }
+    .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+    a.btn, button { text-decoration: none; border: 0; border-radius: 7px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; }
+    .b-blue { background: var(--blue); color: #051324; }
+    .b-orange { background: var(--orange); color: #190901; }
+    .b-purple { background: var(--purple); color: #fff; }
+    .b-sec { background: #1a2542; color: var(--text); border: 1px solid var(--border); }
+    .metric { font-size: 13px; color: var(--muted); }
+    .metric strong { color: var(--text); }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    input { flex: 1; min-width: 240px; background: #090e1b; color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px; font-size: 13px; }
+    pre { background: #070b15; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; overflow: auto; max-height: 300px; margin: 0; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Glynac Backend Data Ingestion Platform</h1>
+      <div class="sub">Unified Control Portal &bull; Salesforce Bulk v2 + HubSpot dlt Parquet + Slack Dual-Mode Streaming &rarr; MinIO &amp; ClickHouse</div>
+    </div>
+    <div class="btns">
+      <button class="b-blue" onclick="seedAndVerifyDemo()">Run Live Cross-Platform Ingestion Demo</button>
+      <button class="b-sec" onclick="refreshPortal()">Refresh Status</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="cards">
+      <div class="card">
+        <div class="title-row">
+          <strong>Task 1 (BE-1): Salesforce Bulk API v2</strong>
+          <span class="pill" id="sfPill">CHECKING</span>
+        </div>
+        <div class="metric">10 Objects &rarr; CSV + Snappy Parquet &rarr; Partitioned <strong>ClickHouse</strong></div>
+        <div class="metric" id="sfMeta">Jobs: - | ClickHouse rows: - | MinIO files: -</div>
+        <div class="btns">
+          <a class="btn b-blue" href="salesforce/">Open Salesforce Console &rarr;</a>
+          <a class="btn b-sec" href="salesforce/docs">API Docs</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title-row">
+          <strong>Task 2 (BE-2): HubSpot dlt Lakehouse</strong>
+          <span class="pill" id="hsPill">CHECKING</span>
+        </div>
+        <div class="metric">8 Parallel dlt Resources &rarr; MinIO Parquet &rarr; <strong>v_hubspot_deal_pipeline</strong></div>
+        <div class="metric" id="hsMeta">Jobs: - | View rows: - | MinIO Parquet: -</div>
+        <div class="btns">
+          <a class="btn b-orange" href="hubspot/ui/">Open HubSpot Console &rarr;</a>
+          <a class="btn b-sec" href="hubspot/docs/">Swagger UI</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title-row">
+          <strong>Task 3 (BE-3): Slack Dual-Mode Engine</strong>
+          <span class="pill" id="slPill">CHECKING</span>
+        </div>
+        <div class="metric">Historical Backfill + &lt;1s WebSocket Stream &rarr; <strong>v_slack_compliance_timeline</strong></div>
+        <div class="metric" id="slMeta">Hist: - | RT: - | Timeline rows: - | MinIO files: -</div>
+        <div class="btns">
+          <a class="btn b-purple" href="slack/">Open Slack Console &rarr;</a>
+          <a class="btn b-sec" href="slack/docs">API Docs</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="title-row">
+        <strong>Cross-Platform ClickHouse Explorer (Client 360 &amp; Lakehouse Views)</strong>
+        <div class="btns">
+          <button class="b-sec" onclick="setSql('SELECT crm_source, count() AS deals, round(sum(amount), 2) AS pipeline_usd FROM v_client_360_deals GROUP BY crm_source')">v_client_360_deals Summary</button>
+          <button class="b-sec" onclick="setSql('SELECT deal_id, dealname, amount, stage_label, company_name, owner_name FROM v_hubspot_deal_pipeline LIMIT 10')">HubSpot Pipeline</button>
+          <button class="b-sec" onclick="setSql('SELECT Id, Name, Industry, AnnualRevenue FROM bronze_salesforce_accounts LIMIT 10')">Salesforce Accounts</button>
+          <button class="b-sec" onclick="setSql('SELECT source_mode, channel_name, user_name, message_text FROM v_slack_compliance_timeline LIMIT 10')">Slack Timeline</button>
+        </div>
+      </div>
+      <div class="controls">
+        <input id="sqlInput" value="SELECT crm_source, count() AS deals, round(sum(amount), 2) AS pipeline_usd FROM v_client_360_deals GROUP BY crm_source" />
+        <button class="b-blue" onclick="runSql()">Run Read-Only Query</button>
+      </div>
+      <pre id="sqlOut">Loading platform metrics...</pre>
+    </section>
+  </main>
+
+  <script>
+    async function jget(url) {
+      const r = await fetch(url);
+      return await r.json();
+    }
+
+    async function refreshPortal() {
+      // Salesforce
+      try {
+        const h = await jget('salesforce/health');
+        const pill = document.getElementById('sfPill');
+        pill.textContent = h.status.toUpperCase();
+        pill.className = 'pill' + (h.status === 'healthy' ? '' : ' down');
+        const jobs = await jget('salesforce/api/jobs');
+        const files = await jget('salesforce/api/minio/browse?prefix=salesforce/');
+        const tbls = await jget('salesforce/api/clickhouse/tables');
+        document.getElementById('sfMeta').textContent =
+          `Jobs: ${(jobs.jobs || []).length} | ClickHouse objects: ${(tbls.tables || []).length} | MinIO files: ${(files.files || []).length}`;
+      } catch {
+        const pill = document.getElementById('sfPill');
+        pill.textContent = 'OFFLINE';
+        pill.className = 'pill down';
+      }
+
+      // HubSpot BE-2
+      try {
+        const h = await jget('hubspot/api/be2/health');
+        const pill = document.getElementById('hsPill');
+        pill.textContent = h.status.toUpperCase();
+        pill.className = 'pill' + (h.status === 'healthy' ? '' : ' down');
+        const jobs = await jget('hubspot/api/be2/jobs');
+        const cnt = await jget('hubspot/api/be2/clickhouse/counts');
+        const mf = await jget('hubspot/api/be2/minio/files?prefix=hubspot/');
+        const pqCount = (mf.files || []).filter(f => f.key.endsWith('.parquet')).length;
+        document.getElementById('hsMeta').textContent =
+          `Jobs: ${(jobs.jobs || []).length} | v_hubspot_deal_pipeline: ${(cnt.counts || {}).v_hubspot_deal_pipeline || 0} | MinIO Parquet: ${pqCount}`;
+      } catch {
+        const pill = document.getElementById('hsPill');
+        pill.textContent = 'OFFLINE';
+        pill.className = 'pill down';
+      }
+
+      // Slack BE-3
+      try {
+        const h = await jget('slack/health');
+        const pill = document.getElementById('slPill');
+        pill.textContent = h.status.toUpperCase();
+        pill.className = 'pill' + (h.status === 'healthy' ? '' : ' down');
+        const st = await jget('slack/api/status');
+        const mf = await jget('slack/api/minio/files?prefix=slack/');
+        document.getElementById('slMeta').textContent =
+          `Hist: ${st.historical.status} | RT: ${st.realtime.status} | Timeline: ${(st.counts || {}).v_slack_compliance_timeline || 0} | MinIO files: ${(mf.files || []).length}`;
+      } catch {
+        const pill = document.getElementById('slPill');
+        pill.textContent = 'OFFLINE';
+        pill.className = 'pill down';
+      }
+    }
+
+    function setSql(q) {
+      document.getElementById('sqlInput').value = q;
+      runSql();
+    }
+
+    async function runSql() {
+      const sql = document.getElementById('sqlInput').value;
+      const out = document.getElementById('sqlOut');
+      try {
+        const r = await fetch('salesforce/api/clickhouse/query', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({sql})
+        });
+        const d = await r.json();
+        out.textContent = JSON.stringify(d, null, 2);
+      } catch (e) {
+        out.textContent = 'Query failed: ' + e;
+      }
+    }
+
+    async function seedAndVerifyDemo() {
+      document.getElementById('sqlOut').textContent = 'Triggering Salesforce sync, HubSpot 8-resource sync, and Slack backfill + realtime stream...';
+      await Promise.allSettled([
+        fetch('salesforce/api/jobs/trigger', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({org_id: 'org_portal_demo'})}),
+        fetch('hubspot/api/be2/jobs/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({organizationId: 'hs_portal_demo', accessToken: 'pat-mock-valid'})}),
+        fetch('slack/api/historical/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({reset: false})}),
+        fetch('slack/api/realtime/start', {method: 'POST'}),
+      ]);
+      setTimeout(() => { refreshPortal(); runSql(); }, 4000);
+    }
+
+    refreshPortal();
+    runSql();
+    setInterval(refreshPortal, 5000);
+  </script>
+</body>
+</html>

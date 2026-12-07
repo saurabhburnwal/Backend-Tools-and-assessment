@@ -1,0 +1,102 @@
+name: salesforce-bulk-etl
+
+services:
+  minio:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.minio
+    image: glynac-minio:latest
+    container_name: sf_minio
+    command: minio server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - sf_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  clickhouse:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.clickhouse
+    image: glynac-clickhouse:latest
+    container_name: sf_clickhouse
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:-glynac}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse123}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "8123:8123"
+      - "9002:9000"
+    volumes:
+      - sf_clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8123/ping | grep -q Ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  salesforce_mock:
+    build: .
+    container_name: salesforce_mock
+    command: ["uvicorn", "mock.salesforce_mock:app", "--host", "0.0.0.0", "--port", "8101"]
+    environment:
+      MOCK_RECORDS_PER_OBJECT: ${MOCK_RECORDS_PER_OBJECT:-120}
+      MOCK_RATE_LIMIT_EVERY: ${MOCK_RATE_LIMIT_EVERY:-0}
+    ports:
+      - "8101:8101"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8101/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  salesforce_etl:
+    build: .
+    container_name: salesforce_bulk_etl
+    depends_on:
+      minio:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      salesforce_mock:
+        condition: service_healthy
+    environment:
+      PORT: 5100
+      SF_AUTH_URL: ${SF_AUTH_URL:-http://salesforce_mock:8101/services/oauth2/token}
+      SF_INSTANCE_URL: ${SF_INSTANCE_URL:-http://salesforce_mock:8101}
+      SF_BATCH_SIZE: ${SF_BATCH_SIZE:-50}
+      SF_MAX_WORKERS: ${SF_MAX_WORKERS:-4}
+      SF_RETRY_BACKOFF_SECONDS: ${SF_RETRY_BACKOFF_SECONDS:-0.3}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
+      MINIO_BUCKET: ${MINIO_BUCKET:-glynac-datalake}
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse123}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-glynac}
+      STATE_DB_PATH: /app/state/salesforce_jobs.db
+    ports:
+      - "5100:5100"
+    volumes:
+      - sf_state_data:/app/state
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5100/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  sf_minio_data:
+  sf_clickhouse_data:
+  sf_state_data:

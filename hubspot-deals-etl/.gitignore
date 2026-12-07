@@ -1,0 +1,28 @@
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+*.token
+test-results/*.secret*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# DLT / runtime state / DBs / logs
+.dlt/
+state/
+logs/
+*.log
+*.db
+*.sqlite*
+!test-results/*.log
+
+# OS / IDE / temp
+.DS_Store
+.vscode/
+.idea/
+.playwright-mcp/

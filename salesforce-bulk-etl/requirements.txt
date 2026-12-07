@@ -1,0 +1,9 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+pydantic==2.10.4
+boto3==1.35.90
+pyarrow==18.1.0
+clickhouse-connect==0.8.11
+python-multipart==0.0.20
+pytest==8.3.4

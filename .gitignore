@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+*.token
+test-results/*.secret*
+
+# Runtime state, DLT working dirs, SQLite DBs & logs
+.dlt/
+state/
+logs/
+*.log
+*.db
+*.sqlite*
+
+# IDE & temporary artifacts
+.DS_Store
+.vscode/
+.idea/
+.playwright-mcp/

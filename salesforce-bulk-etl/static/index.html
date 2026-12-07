@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Salesforce Bulk API v2 Ingestion Console</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b31;
+      --panel-alt: #192440;
+      --border: #253358;
+      --text: #e6ecf8;
+      --muted: #8ea0c6;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #60a5fa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.45;
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); font-size: 12px; }
+    .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    input, select, textarea {
+      background: #0d1426; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 10px; font-size: 13px;
+    }
+    button {
+      border: 0; border-radius: 6px; padding: 8px 13px; font-size: 13px; font-weight: 600;
+      cursor: pointer; background: var(--accent); color: #061224; transition: opacity .15s;
+    }
+    button:hover { opacity: .9; }
+    button.secondary { background: var(--panel-alt); color: var(--text); border: 1px solid var(--border); }
+    button.warn { background: var(--amber); color: #1d1202; }
+    button.danger { background: var(--red); color: #fff; }
+    button.sm { padding: 4px 9px; font-size: 12px; }
+    main { max-width: 1440px; margin: 0 auto; padding: 20px 24px; display: grid; gap: 18px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+    }
+    .kpi-label { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .05em; }
+    .kpi-val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; }
+    @media (max-width: 1050px) { .grid-2 { grid-template-columns: 1fr; } }
+    h2 { margin: 0 0 12px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; }
+    tr:hover td { background: rgba(56, 189, 248, 0.04); }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    .badge-JobComplete { background: rgba(34,197,94,.16); color: #4ade80; border: 1px solid rgba(34,197,94,.4); }
+    .badge-InProgress { background: rgba(56,189,248,.16); color: #38bdf8; border: 1px solid rgba(56,189,248,.4); }
+    .badge-Paused { background: rgba(245,158,11,.16); color: #fbbf24; border: 1px solid rgba(245,158,11,.4); }
+    .badge-Failed { background: rgba(239,68,68,.16); color: #f87171; border: 1px solid rgba(239,68,68,.4); }
+    .badge-Pending { background: rgba(148,163,184,.16); color: #cbd5e1; border: 1px solid rgba(148,163,184,.3); }
+    .scroll { max-height: 310px; overflow: auto; }
+    pre {
+      background: #090e1b; border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+      font-size: 11.5px; overflow: auto; max-height: 250px; margin: 0; color: #cbd5e1;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Salesforce Bulk API v2 Ingestion Console</h1>
+      <div class="sub">10+ CRM Objects &rarr; MinIO (CSV + Parquet) &rarr; ClickHouse Partitioned ReplacingMergeTree</div>
+    </div>
+    <div class="controls">
+      <a id="portalBack" href="/" style="display:none;color:#38bdf8;font-size:13px;text-decoration:none;margin-right:4px">&larr; Portal</a>
+      <input id="orgInput" value="org_wealth_001" placeholder="Organization ID" />
+      <label style="font-size:12px;color:var(--muted)">
+        <input type="checkbox" id="rateLimitToggle" onchange="toggleRateLimit()" /> Simulate 429 Rate Limit
+      </label>
+      <button onclick="triggerSync()">Trigger Bulk Sync</button>
+      <button class="secondary" onclick="refreshAll()">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="card"><div class="kpi-label">Health</div><div class="kpi-val" id="kpiHealth">...</div></div>
+      <div class="card"><div class="kpi-label">Total Jobs</div><div class="kpi-val" id="kpiJobs">0</div></div>
+      <div class="card"><div class="kpi-label">Rows Extracted</div><div class="kpi-val" id="kpiRows">0</div></div>
+      <div class="card"><div class="kpi-label">ClickHouse Tables</div><div class="kpi-val" id="kpiTables">0</div></div>
+      <div class="card"><div class="kpi-label">MinIO Objects</div><div class="kpi-val" id="kpiMinio">0</div></div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>Bulk Sync Jobs</span>
+        <span class="sub">Click a job row to inspect per-object progress and logs</span>
+      </h2>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Job ID</th><th>Org</th><th>Status</th><th>Rows</th><th>Retries</th><th>Duration (ms)</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="jobsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2><span>Per-Object Extraction Status</span><span class="sub mono" id="selectedJobLabel">No job selected</span></h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Object</th><th>Status</th><th>Rows</th><th>Batch</th><th>Retries</th><th>Duration</th></tr></thead>
+            <tbody id="tasksBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>Execution &amp; Error Logs</span><span class="sub">Checkpoints + Exponential Backoff Retries</span></h2>
+        <pre id="logsPre">Select a job to view logs...</pre>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>ClickHouse Table Inspector</span>
+          <button class="sm secondary" onclick="inspectSelectedTable()">Inspect ClickHouse Table</button>
+        </h2>
+        <div class="controls" style="margin-bottom:10px">
+          <select id="chTableSelect"></select>
+          <input id="chSqlInput" style="flex:1" value="SELECT organization_id, count() AS deals, sum(Amount) AS total_amount FROM salesforce_opportunity FINAL GROUP BY organization_id" />
+          <button class="sm" onclick="runSql()">Run SQL</button>
+        </div>
+        <pre id="chOutput">Click "Inspect ClickHouse Table" or "Run SQL"...</pre>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>MinIO File Browser</span>
+          <span class="sub mono">/salesforce/{object}/{org_id}/{date}/</span>
+        </h2>
+        <div class="scroll" style="max-height:140px;margin-bottom:10px">
+          <table>
+            <thead><tr><th>Object Key</th><th>Size</th><th>Preview</th></tr></thead>
+            <tbody id="minioBody"></tbody>
+          </table>
+        </div>
+        <pre id="minioPreview">Click Preview on any MinIO file...</pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let selectedJobId = null;
+    if (window.location.pathname.startsWith('/salesforce')) {
+      const b = document.getElementById('portalBack');
+      if (b) { b.style.display = 'inline'; b.href = '../'; }
+    }
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    async function api(url, opts) {
+      const res = await fetch(url, opts);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+      return data;
+    }
+
+    async function triggerSync() {
+      const org = document.getElementById('orgInput').value.trim() || 'org_wealth_001';
+      const data = await api('api/jobs/trigger', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({org_id: org})
+      });
+      selectedJobId = data.job.job_id;
+      await refreshAll();
+    }
+
+    async function pauseJob(jobId, ev) {
+      ev.stopPropagation();
+      await api(`api/jobs/${encodeURIComponent(jobId)}/pause`, {method: 'POST'});
+      await refreshAll();
+    }
+
+    async function resumeJob(jobId, ev) {
+      ev.stopPropagation();
+      await api(`api/jobs/${encodeURIComponent(jobId)}/resume`, {method: 'POST'});
+      await refreshAll();
+    }
+
+    async function toggleRateLimit() {
+      const on = document.getElementById('rateLimitToggle').checked;
+      await api('api/mock/config', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({rate_limit_every: on ? 3 : 0})
+      });
+    }
+
+    async function selectJob(jobId) {
+      selectedJobId = jobId;
+      document.getElementById('selectedJobLabel').textContent = jobId;
+      const data = await api(`api/jobs/${encodeURIComponent(jobId)}`);
+      const tasksBody = document.getElementById('tasksBody');
+      tasksBody.innerHTML = (data.job.tasks || []).map(t => `
+        <tr>
+          <td class="mono">${esc(t.object_name)}</td>
+          <td><span class="badge badge-${esc(t.status)}">${esc(t.status)}</span></td>
+          <td>${Number(t.rows_extracted || 0)}</td>
+          <td>${Number(t.batch_num || 0)}</td>
+          <td>${Number(t.retry_count || 0)}</td>
+          <td>${Math.round(t.duration_ms || 0)} ms</td>
+        </tr>
+      `).join('');
+      const logs = (data.logs || []).map(l => `[${l.timestamp.slice(11,19)}] [${l.level}] ${l.object_name || 'JOB'}: ${l.message}`).join('\n');
+      document.getElementById('logsPre').textContent = logs || 'No logs yet.';
+    }
+
+    async function inspectSelectedTable() {
+      const tbl = document.getElementById('chTableSelect').value;
+      if (!tbl) return;
+      const data = await api(`api/clickhouse/tables/${encodeURIComponent(tbl)}?limit=15`);
+      document.getElementById('chOutput').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function runSql() {
+      const sql = document.getElementById('chSqlInput').value;
+      const data = await api('api/clickhouse/query', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({sql})
+      });
+      document.getElementById('chOutput').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function previewMinio(key) {
+      const data = await api(`api/minio/preview?key=${encodeURIComponent(key)}`);
+      document.getElementById('minioPreview').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function refreshAll() {
+      try {
+        const h = await fetch('health').then(r => r.json());
+        document.getElementById('kpiHealth').textContent = h.status.toUpperCase();
+        document.getElementById('kpiHealth').style.color = h.status === 'healthy' ? '#4ade80' : '#f87171';
+      } catch { document.getElementById('kpiHealth').textContent = 'DOWN'; }
+
+      const jobsData = await api('api/jobs');
+      const jobs = jobsData.jobs || [];
+      document.getElementById('kpiJobs').textContent = jobs.length;
+      document.getElementById('kpiRows').textContent = jobs.reduce((a, b) => a + (b.total_rows || 0), 0);
+
+      if (!selectedJobId && jobs.length > 0) selectedJobId = jobs[0].job_id;
+      document.getElementById('jobsBody').innerHTML = jobs.map(j => `
+        <tr onclick="selectJob('${esc(j.job_id)}')" style="cursor:pointer">
+          <td class="mono">${esc(j.job_id)}</td>
+          <td class="mono">${esc(j.org_id)}</td>
+          <td><span class="badge badge-${esc(j.status)}">${esc(j.status)}</span></td>
+          <td>${Number(j.total_rows || 0)}</td>
+          <td>${Number(j.retry_count || 0)}</td>
+          <td>${Math.round(j.execution_ms || 0)}</td>
+          <td class="row-actions">
+            ${j.status === 'InProgress' ? `<button class="sm warn" onclick="pauseJob('${esc(j.job_id)}', event)">Pause Job</button>` : ''}
+            ${(j.status === 'Paused' || j.status === 'Failed') ? `<button class="sm" onclick="resumeJob('${esc(j.job_id)}', event)">Resume Job</button>` : ''}
+          </td>
+        </tr>
+      `).join('');
+
+      if (selectedJobId) await selectJob(selectedJobId);
+
+      try {
+        const ch = await api('api/clickhouse/tables');
+        const tables = ch.tables || [];
+        document.getElementById('kpiTables').textContent = tables.length;
+        const sel = document.getElementById('chTableSelect');
+        const prev = sel.value;
+        sel.innerHTML = tables.map(t => `<option value="${esc(t.name)}">${esc(t.name)} (${Number(t.rows || 0)} rows)</option>`).join('');
+        if (prev && tables.some(t => t.name === prev)) sel.value = prev;
+      } catch {}
+
+      try {
+        const m = await api('api/minio/browse?prefix=salesforce/');
+        const files = m.files || [];
+        document.getElementById('kpiMinio').textContent = files.length;
+        document.getElementById('minioBody').innerHTML = files.slice(0, 60).map(f => `
+          <tr>
+            <td class="mono">${esc(f.key)}</td>
+            <td>${Number(f.size_bytes || 0)} B</td>
+            <td><button class="sm secondary" onclick="previewMinio('${esc(f.key)}')">Preview</button></td>
+          </tr>
+        `).join('');
+      } catch {}
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 3000);
+  </script>
+</body>
+</html>

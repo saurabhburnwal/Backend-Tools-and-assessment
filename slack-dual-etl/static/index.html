@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Slack Dual-Mode Compliance Ingestion Console (BE-3)</title>
+  <style>
+    :root {
+      --bg: #0a0f1c; --panel: #121a2d; --border: #223154; --text: #e8eef9;
+      --muted: #8fa3c8; --accent: #a855f7; --green: #22c55e; --amber: #f59e0b; --cyan: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
+    h1 { margin: 0; font-size: 18px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    main { max-width: 1440px; margin: 0 auto; padding: 20px 24px; display: grid; gap: 16px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+    .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .kpi-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 1024px) { .grid-2 { grid-template-columns: 1fr; } }
+    h2 { margin: 0 0 10px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, button { border-radius: 6px; padding: 7px 11px; font-size: 13px; }
+    input, select { background: #090d18; color: var(--text); border: 1px solid var(--border); }
+    button { border: 0; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; }
+    button.cyan { background: var(--cyan); color: #051323; }
+    button.warn { background: var(--amber); color: #1c1102; }
+    button.sec { background: #1c2845; color: var(--text); border: 1px solid var(--border); }
+    button.sm { padding: 4px 9px; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .scroll { max-height: 250px; overflow: auto; }
+    .mono { font-family: ui-monospace, monospace; }
+    pre { background: #080c17; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 11.5px; overflow: auto; max-height: 240px; margin: 0; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge-running { background: rgba(56,189,248,.16); color: #38bdf8; }
+    .badge-completed { background: rgba(34,197,94,.16); color: #4ade80; }
+    .badge-paused { background: rgba(245,158,11,.18); color: #fbbf24; }
+    .badge-idle { background: rgba(148,163,184,.16); color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Slack Dual-Mode Compliance Ingestion Engine (BE-3)</h1>
+      <div class="sub">Mode 1: Parallel Historical Backfill &bull; Mode 2: Real-Time WebSocket Stream &rarr; MinIO Parquet &rarr; ClickHouse Compliance View</div>
+    </div>
+    <div class="row">
+      <a id="portalBack" href="/" style="display:none;color:#a855f7;font-size:13px;text-decoration:none;margin-right:4px">&larr; Portal</a>
+      <button class="sec" onclick="refreshAll()">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpis">
+      <div class="card"><div class="kpi-label">Health</div><div class="kpi-val" id="kpiHealth">...</div></div>
+      <div class="card"><div class="kpi-label">Historical Status</div><div class="kpi-val" id="kpiHist">idle</div></div>
+      <div class="card"><div class="kpi-label">Realtime Status</div><div class="kpi-val" id="kpiRt">idle</div></div>
+      <div class="card"><div class="kpi-label">Compliance Timeline Rows</div><div class="kpi-val" id="kpiRows">0</div></div>
+      <div class="card"><div class="kpi-label">MinIO Parquet Files</div><div class="kpi-val" id="kpiFiles">0</div></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>Mode 1: Historical Backfill</span>
+          <div class="row">
+            <button class="sm" onclick="post('api/historical/start', {reset:false})">Start</button>
+            <button class="sm warn" onclick="post('api/historical/pause')">Pause</button>
+            <button class="sm cyan" onclick="post('api/historical/resume')">Resume</button>
+          </div>
+        </h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Channel</th><th>Status</th><th>Rows</th><th>Last TS</th><th>Cursor</th></tr></thead>
+            <tbody id="histBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Mode 2: Real-Time WebSocket Stream</span>
+          <div class="row">
+            <button class="sm" onclick="post('api/realtime/start')">Start</button>
+            <button class="sm warn" onclick="post('api/realtime/pause')">Pause</button>
+            <button class="sm cyan" onclick="post('api/realtime/resume')">Resume</button>
+          </div>
+        </h2>
+        <div class="row" style="margin-bottom:10px">
+          <select id="liveChan">
+            <option value="C1234">C1234 (#wealth-advisory)</option>
+            <option value="C2345">C2345 (#sec-17a4-audit)</option>
+            <option value="C3456">C3456 (#deal-desk)</option>
+            <option value="C4567">C4567 (#trading-ops)</option>
+          </select>
+          <input id="liveText" style="flex:1" value="Real-time compliance test message: client order confirmed" />
+          <button class="sm cyan" onclick="sendLive()">Send Live Message</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Channel</th><th>Status</th><th>Streamed</th><th>High-Water TS</th></tr></thead>
+            <tbody id="rtBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>ClickHouse View: v_slack_compliance_timeline</span>
+          <div class="row">
+            <input id="searchBox" placeholder="Search compliance text..." />
+            <button class="sm sec" onclick="loadTimeline()">Search</button>
+          </div>
+        </h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Mode</th><th>Channel</th><th>User</th><th>TS</th><th>Message</th></tr></thead>
+            <tbody id="timelineBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>[CHECKPOINT] State Logs &amp; MinIO Files</span></h2>
+        <pre id="logsPre" style="margin-bottom:10px;max-height:130px"></pre>
+        <div class="scroll" style="max-height:110px">
+          <table>
+            <thead><tr><th>MinIO Key</th><th>Size</th></tr></thead>
+            <tbody id="minioBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    if (window.location.pathname.startsWith('/slack')) {
+      const b = document.getElementById('portalBack');
+      if (b) { b.style.display = 'inline'; b.href = '../'; }
+    }
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    async function post(url, body) {
+      await fetch(url, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: body ? JSON.stringify(body) : undefined
+      });
+      await refreshAll();
+    }
+
+    async function sendLive() {
+      const channel = document.getElementById('liveChan').value;
+      const text = document.getElementById('liveText').value.trim();
+      await post('api/mock/send', {channel, user: 'U001', text});
+      setTimeout(refreshAll, 450);
+    }
+
+    async function loadTimeline() {
+      const q = document.getElementById('searchBox').value.trim();
+      const d = await fetch(`api/clickhouse/timeline?limit=30&search=${encodeURIComponent(q)}`).then(r => r.json());
+      document.getElementById('timelineBody').innerHTML = (d.rows || []).map(r => `
+        <tr>
+          <td><span class="badge badge-${r.source_mode === 'realtime' ? 'running' : 'completed'}">${esc(r.source_mode)}</span></td>
+          <td class="mono">#${esc(r.channel_name)}</td>
+          <td>${esc(r.user_name)}</td>
+          <td class="mono">${esc(r.message_ts)}</td>
+          <td>${esc(r.message_text)}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function refreshAll() {
+      try {
+        const h = await fetch('health').then(r => r.json());
+        document.getElementById('kpiHealth').textContent = h.status.toUpperCase();
+        document.getElementById('kpiHealth').style.color = h.status === 'healthy' ? '#4ade80' : '#f87171';
+      } catch {}
+      const st = await fetch('api/status').then(r => r.json());
+      document.getElementById('kpiHist').textContent = st.historical.status;
+      document.getElementById('kpiRt').textContent = st.realtime.status;
+      document.getElementById('kpiRows').textContent = st.counts.v_slack_compliance_timeline || 0;
+
+      document.getElementById('histBody').innerHTML = (st.historical.channels || []).map(c => `
+        <tr>
+          <td class="mono">${esc(c.channel_id)}</td>
+          <td><span class="badge badge-${esc(c.status)}">${esc(c.status)}</span></td>
+          <td>${Number(c.records_processed || 0)}</td>
+          <td class="mono">${esc(c.last_ts || '-')}</td>
+          <td class="mono">${esc(c.next_cursor || '-')}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('rtBody').innerHTML = (st.realtime.channels || []).map(c => `
+        <tr>
+          <td class="mono">${esc(c.channel_id)}</td>
+          <td><span class="badge badge-${esc(c.status)}">${esc(c.status)}</span></td>
+          <td>${Number(c.records_processed || 0)}</td>
+          <td class="mono">${esc(c.last_ts || '-')}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('logsPre').textContent = (st.logs || []).slice(-40).map(l => `[${l.timestamp.slice(11,19)}] [${l.mode}] ${l.message}`).join('\n');
+
+      try {
+        const mf = await fetch('api/minio/files?prefix=slack/').then(r => r.json());
+        const files = mf.files || [];
+        document.getElementById('kpiFiles').textContent = files.length;
+        document.getElementById('minioBody').innerHTML = files.slice(0, 40).map(f => `
+          <tr><td class="mono">${esc(f.key)}</td><td>${Number(f.size_bytes || 0)} B</td></tr>
+        `).join('');
+      } catch {}
+
+      await loadTimeline();
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 2500);
+  </script>
+</body>
+</html>
