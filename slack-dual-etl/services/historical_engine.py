@@ -110,7 +110,9 @@ class HistoricalBackfillEngine:
         self.store = store
         self.minio = minio
         self.clickhouse = clickhouse
+        self._state_lock = threading.Lock()
         self._pause_event = threading.Event()
+        self._active_future = None
         self._running_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=2)
 
@@ -118,35 +120,64 @@ class HistoricalBackfillEngine:
         self.store.add_log("historical", message, channel_id=channel_id)
         logger.info("[historical] %s", message)
 
+    def _wait_active(self) -> None:
+        with self._state_lock:
+            fut = self._active_future
+        if fut:
+            try:
+                fut.result(timeout=30)
+            except Exception:
+                pass
+
     def start(self, reset: bool = False) -> Dict[str, Any]:
+        with self._state_lock:
+            self._pause_event.set()
+        self._wait_active()
         if reset:
             self.store.reset_mode("historical")
-        self._pause_event.clear()
-        self.store.set_mode_status("historical", "running")
-        self._log("Historical backfill started (parallel channels)")
-        self._executor.submit(self.run_blocking)
+        pause_ev = threading.Event()
+        with self._state_lock:
+            self._pause_event = pause_ev
+            self.store.set_mode_status("historical", "running")
+            self._log("Historical backfill started (parallel channels)")
+            self._active_future = self._executor.submit(self.run_blocking, pause_ev)
         return self.store.get_mode_status("historical")
 
     def pause(self) -> Dict[str, Any]:
-        self._pause_event.set()
-        self.store.set_mode_status("historical", "paused")
+        with self._state_lock:
+            self._pause_event.set()
+            fut = self._active_future
         self._log("[CHECKPOINT] Pause requested for historical backfill")
+        if fut:
+            try:
+                fut.result(timeout=20)
+            except Exception:
+                pass
+        else:
+            st = self.store.get_mode_status("historical")
+            if st.get("status") == "running":
+                self.store.set_mode_status("historical", "paused")
         return self.store.get_mode_status("historical")
 
     def resume(self) -> Dict[str, Any]:
-        self._pause_event.clear()
-        self.store.set_mode_status("historical", "running")
-        self._log("[CHECKPOINT] Resuming historical backfill from channel checkpoints")
-        self._executor.submit(self.run_blocking)
+        self._wait_active()
+        pause_ev = threading.Event()
+        with self._state_lock:
+            self._pause_event = pause_ev
+            self.store.set_mode_status("historical", "running")
+            self._log("[CHECKPOINT] Resuming historical backfill from channel checkpoints")
+            self._active_future = self._executor.submit(self.run_blocking, pause_ev)
         return self.store.get_mode_status("historical")
 
-    def _is_paused(self) -> bool:
-        if self._pause_event.is_set():
+    def _is_paused(self, pause_ev: Optional[threading.Event] = None) -> bool:
+        ev = pause_ev or self._pause_event
+        if ev.is_set():
             return True
         st = self.store.get_mode_status("historical")
         return st.get("status") == "paused"
 
-    def run_blocking(self) -> Dict[str, Any]:
+    def run_blocking(self, pause_ev: Optional[threading.Event] = None) -> Dict[str, Any]:
+        ev = pause_ev or self._pause_event
         with self._running_lock:
             self.clickhouse.ensure_schema()
             client = SlackWebClient(self.settings.slack_api_base_url, self.settings.slack_bot_token)
@@ -192,7 +223,7 @@ class HistoricalBackfillEngine:
                 errors: List[str] = []
                 with ThreadPoolExecutor(max_workers=self.settings.slack_max_workers) as pool:
                     futures = {
-                        pool.submit(self._backfill_channel, ch): ch["id"]
+                        pool.submit(self._backfill_channel, ch, ev): ch["id"]
                         for ch in channels
                     }
                     for fut in as_completed(futures):
@@ -204,7 +235,7 @@ class HistoricalBackfillEngine:
 
                 if errors:
                     self.store.set_mode_status("historical", "failed", "; ".join(errors))
-                elif self._is_paused():
+                elif self._is_paused(ev):
                     self.store.set_mode_status("historical", "paused")
                 else:
                     self.store.set_mode_status("historical", "completed")
@@ -217,7 +248,8 @@ class HistoricalBackfillEngine:
                 client.close()
             return self.store.get_mode_status("historical")
 
-    def _backfill_channel(self, channel: Dict[str, Any]) -> None:
+    def _backfill_channel(self, channel: Dict[str, Any], pause_ev: Optional[threading.Event] = None) -> None:
+        ev = pause_ev or self._pause_event
         cid = channel["id"]
         cname = channel.get("name") or cid
         cp = self.store.get_checkpoint("historical", cid)
@@ -232,7 +264,7 @@ class HistoricalBackfillEngine:
         client = SlackWebClient(self.settings.slack_api_base_url, self.settings.slack_bot_token)
         try:
             while True:
-                if self._is_paused():
+                if self._is_paused(ev):
                     self.store.save_checkpoint(
                         "historical",
                         cid,

@@ -2,6 +2,15 @@
 
 Enterprise-grade multi-source data ingestion suite extracting CRM and workplace compliance data into **MinIO** (Parquet / CSV data lake) and **ClickHouse** (`ReplacingMergeTree` tables & analytical views) with pause/resume controls, incremental checkpointing, parallel workers, `kill -9` crash recovery, and live Web Monitoring Consoles.
 
+## Live Deployment & GitHub Links
+
+- **Live Unified Platform Portal (GCP)**: `http://35.254.110.121/`
+  - **Salesforce Bulk Console (BE-1)**: `http://35.254.110.121/salesforce/`
+  - **HubSpot dlt Lakehouse Console (BE-2)**: `http://35.254.110.121/hubspot/ui/` ([Swagger UI](http://35.254.110.121/hubspot/docs/))
+  - **Slack Dual-Mode Console (BE-3)**: `http://35.254.110.121/slack/`
+- **Monorepo (All 3 Services + Unified Stack)**: `https://github.com/saurabhburnwal/Backend-Tools-and-assessment`
+- **HubSpot Standalone Repo (Original + BE-2)**: `https://github.com/saurabhburnwal/hubspot-deals-etl`
+
 ## Architecture & Services
 
 | Project | Folder | Ports | Core Capabilities |
