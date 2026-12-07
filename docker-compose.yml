@@ -7,6 +7,7 @@ services:
       dockerfile: Dockerfile.minio
     image: glynac-minio:latest
     container_name: glynac_minio
+    restart: unless-stopped
     command: minio server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
@@ -28,6 +29,7 @@ services:
       dockerfile: Dockerfile.clickhouse
     image: glynac-clickhouse:latest
     container_name: glynac_clickhouse
+    restart: unless-stopped
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:-glynac}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
@@ -46,6 +48,7 @@ services:
   postgres_dev:
     image: postgres:15-alpine
     container_name: glynac_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: hubspot_deals_data_dev
       POSTGRES_USER: postgres
@@ -63,6 +66,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: glynac_redis
+    restart: unless-stopped
     command: redis-server --appendonly yes --requirepass redis123
     ports:
       - "6379:6379"
@@ -73,6 +77,7 @@ services:
   salesforce_mock:
     build: ./salesforce-bulk-etl
     container_name: glynac_salesforce_mock
+    restart: unless-stopped
     command: ["uvicorn", "mock.salesforce_mock:app", "--host", "0.0.0.0", "--port", "8101"]
     environment:
       MOCK_RECORDS_PER_OBJECT: 80
@@ -87,6 +92,7 @@ services:
   salesforce_etl:
     build: ./salesforce-bulk-etl
     container_name: glynac_salesforce_etl
+    restart: unless-stopped
     depends_on:
       minio:
         condition: service_healthy
@@ -124,6 +130,7 @@ services:
       context: ./hubspot-deals-etl
       dockerfile: Dockerfile.dev
     container_name: glynac_hubspot_mock
+    restart: unless-stopped
     command: ["python", "tests/mock_hubspot.py", "8099"]
     environment:
       MOCK_DEAL_COUNT: 60
@@ -142,6 +149,7 @@ services:
       context: ./hubspot-deals-etl
       dockerfile: Dockerfile.dev
     container_name: glynac_hubspot_etl
+    restart: unless-stopped
     depends_on:
       postgres_dev:
         condition: service_healthy
@@ -199,6 +207,7 @@ services:
   slack_mock:
     build: ./slack-dual-etl
     container_name: glynac_slack_mock
+    restart: unless-stopped
     command: ["uvicorn", "mock.slack_mock:app", "--host", "0.0.0.0", "--port", "8301"]
     environment:
       MOCK_MESSAGES_PER_CHANNEL: 50
@@ -213,6 +222,7 @@ services:
   slack_etl:
     build: ./slack-dual-etl
     container_name: glynac_slack_etl
+    restart: unless-stopped
     depends_on:
       minio:
         condition: service_healthy
@@ -250,6 +260,7 @@ services:
   gateway:
     image: mirror.gcr.io/library/nginx:alpine
     container_name: glynac_gateway
+    restart: unless-stopped
     depends_on:
       salesforce_etl:
         condition: service_healthy
