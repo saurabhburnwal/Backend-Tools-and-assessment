@@ -126,7 +126,7 @@ class MinIOService:
         )
         return prefix, row_count, [csv_key, parquet_key]
 
-    def list_files(self, prefix: str = "salesforce/", max_keys: int = 500) -> List[Dict[str, Any]]:
+    def list_files(self, prefix: str = "salesforce/", max_keys: int = 5000) -> List[Dict[str, Any]]:
         self.ensure_bucket()
         paginator = self.s3.get_paginator("list_objects_v2")
         items: List[Dict[str, Any]] = []
@@ -139,6 +139,7 @@ class MinIOService:
                         "last_modified": obj["LastModified"].isoformat(),
                     }
                 )
+        items.sort(key=lambda x: x["last_modified"], reverse=True)
         return items
 
     def preview_file(self, key: str, max_rows: int = 25) -> Dict[str, Any]:
