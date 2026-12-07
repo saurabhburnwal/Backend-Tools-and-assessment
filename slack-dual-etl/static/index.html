@@ -174,7 +174,11 @@
         });
         const d = await res.json();
         if (!res.ok) throw new Error(d.detail || JSON.stringify(d));
-        if (okMsg) showToast(okMsg);
+        let msg = okMsg;
+        if (url.includes('/pause') && d.mode && d.mode.status && d.mode.status !== 'paused') {
+          msg = `Run is already '${d.mode.status}' (nothing running to pause)`;
+        }
+        if (msg) showToast(msg);
         await refreshAll();
         return d;
       } catch (e) { showToast(`Action failed: ${e.message}`, true); }
