@@ -36,6 +36,7 @@ class RealtimeStreamingEngine:
         self.clickhouse = clickhouse
         self._active = threading.Event()
         self._paused = threading.Event()
+        self._wake = threading.Event()
         self._buf_lock = threading.Lock()
         self._msg_buffer: List[Dict[str, Any]] = []
         self._thread_buffer: List[Dict[str, Any]] = []
@@ -120,6 +121,7 @@ class RealtimeStreamingEngine:
                 self._thread_buffer.extend(tr)
                 self._file_buffer.extend(fr)
                 self._reaction_buffer.extend(rr)
+            self._wake.set()
             return True
         if etype == "reaction_added":
             item = event.get("item") or {}
@@ -216,7 +218,8 @@ class RealtimeStreamingEngine:
 
     def _run_flush_loop(self) -> None:
         while True:
-            time.sleep(self.settings.slack_realtime_flush_seconds)
+            self._wake.wait(timeout=self.settings.slack_realtime_flush_seconds)
+            self._wake.clear()
             if self._active.is_set() and not self._paused.is_set():
                 try:
                     self.flush_now()

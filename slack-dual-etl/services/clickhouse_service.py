@@ -1,6 +1,7 @@
 """ClickHouse tables & v_slack_compliance_timeline analytical view over MinIO Parquet."""
 
 import re
+import threading
 from typing import Any, Dict, List
 
 import clickhouse_connect
@@ -28,17 +29,28 @@ class SlackClickHouseService:
         self.minio_access_key = minio_access_key
         self.minio_secret_key = minio_secret_key
         self.minio_bucket = minio_bucket
+        self._schema_lock = threading.Lock()
+        self._schema_ready = False
+        self._local = threading.local()
 
     def _client(self, database: str = "default"):
-        return clickhouse_connect.get_client(
-            host=self.host,
-            port=self.port,
-            username=self.username,
-            password=self.password,
-            database=database,
-            connect_timeout=10,
-            send_receive_timeout=60,
-        )
+        cache = getattr(self._local, "clients", None)
+        if cache is None:
+            cache = {}
+            self._local.clients = cache
+        client = cache.get(database)
+        if client is None:
+            client = clickhouse_connect.get_client(
+                host=self.host,
+                port=self.port,
+                username=self.username,
+                password=self.password,
+                database=database,
+                connect_timeout=10,
+                send_receive_timeout=60,
+            )
+            cache[database] = client
+        return client
 
     def health_check(self) -> Dict[str, Any]:
         try:
@@ -47,7 +59,16 @@ class SlackClickHouseService:
         except Exception as exc:
             return {"healthy": False, "error": str(exc)}
 
-    def ensure_schema(self) -> None:
+    def ensure_schema(self, force: bool = False) -> None:
+        if self._schema_ready and not force:
+            return
+        with self._schema_lock:
+            if self._schema_ready and not force:
+                return
+            self._apply_schema()
+            self._schema_ready = True
+
+    def _apply_schema(self) -> None:
         client = self._client()
         client.command(f"CREATE DATABASE IF NOT EXISTS {self.database}")
         db = self.database
