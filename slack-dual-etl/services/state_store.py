@@ -84,6 +84,13 @@ class SlackStateStore:
                 (status, _utc_now(), error_message, mode),
             )
 
+    def set_channels_status(self, mode: str, status: str) -> None:
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE channel_checkpoints SET status = ?, updated_at = ? WHERE mode = ?",
+                (status, _utc_now(), mode),
+            )
+
     def get_mode_status(self, mode: str) -> Dict[str, Any]:
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM mode_status WHERE mode = ?", (mode,)).fetchone()

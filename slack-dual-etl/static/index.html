@@ -57,6 +57,7 @@
   </header>
 
   <main>
+    <div id="toastBar" style="display:none;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:500;border:1px solid var(--border)"></div>
     <section class="kpis">
       <div class="card"><div class="kpi-label">Health</div><div class="kpi-val" id="kpiHealth">...</div></div>
       <div class="card"><div class="kpi-label">Historical Status</div><div class="kpi-val" id="kpiHist">idle</div></div>
@@ -70,9 +71,9 @@
         <h2>
           <span>Mode 1: Historical Backfill</span>
           <div class="row">
-            <button class="sm" onclick="post('api/historical/start', {reset:false})">Start</button>
-            <button class="sm warn" onclick="post('api/historical/pause')">Pause</button>
-            <button class="sm cyan" onclick="post('api/historical/resume')">Resume</button>
+            <button class="sm" onclick="post('api/historical/start', {reset:true}, 'Started fresh 4-channel historical backfill')">Start Fresh</button>
+            <button class="sm warn" onclick="post('api/historical/pause', null, 'Paused historical backfill')">Pause</button>
+            <button class="sm cyan" onclick="post('api/historical/resume', null, 'Resumed historical backfill from checkpoints')">Resume</button>
           </div>
         </h2>
         <div class="scroll">
@@ -87,9 +88,9 @@
         <h2>
           <span>Mode 2: Real-Time WebSocket Stream</span>
           <div class="row">
-            <button class="sm" onclick="post('api/realtime/start')">Start</button>
-            <button class="sm warn" onclick="post('api/realtime/pause')">Pause</button>
-            <button class="sm cyan" onclick="post('api/realtime/resume')">Resume</button>
+            <button class="sm" onclick="post('api/realtime/start', null, 'Started real-time WebSocket stream')">Start</button>
+            <button class="sm warn" onclick="post('api/realtime/pause', null, 'Paused real-time stream (high-water marks preserved)')">Pause</button>
+            <button class="sm cyan" onclick="post('api/realtime/resume', null, 'Resumed real-time stream & replayed missed events')">Resume</button>
           </div>
         </h2>
         <div class="row" style="margin-bottom:10px">
@@ -129,14 +130,22 @@
       </div>
 
       <div class="card">
-        <h2><span>[CHECKPOINT] State Logs &amp; MinIO Files</span></h2>
-        <pre id="logsPre" style="margin-bottom:10px;max-height:130px"></pre>
-        <div class="scroll" style="max-height:110px">
+        <h2>
+          <span>[CHECKPOINT] State Logs &amp; MinIO Files</span>
+          <select id="minioPrefix" onchange="refreshAll()">
+            <option value="slack/">All (slack/)</option>
+            <option value="slack/historical/">Historical</option>
+            <option value="slack/realtime/">Realtime</option>
+          </select>
+        </h2>
+        <pre id="logsPre" style="margin-bottom:10px;max-height:115px"></pre>
+        <div class="scroll" style="max-height:110px;margin-bottom:8px">
           <table>
-            <thead><tr><th>MinIO Key</th><th>Size</th></tr></thead>
+            <thead><tr><th>MinIO Key</th><th>Size</th><th>Preview</th></tr></thead>
             <tbody id="minioBody"></tbody>
           </table>
         </div>
+        <pre id="minioPreview" style="max-height:105px">Click Preview on any Parquet file...</pre>
       </div>
     </section>
   </main>
@@ -148,19 +157,45 @@
     }
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-    async function post(url, body) {
-      await fetch(url, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: body ? JSON.stringify(body) : undefined
-      });
-      await refreshAll();
+    function showToast(msg, isErr = false) {
+      const el = document.getElementById('toastBar');
+      el.style.display = 'block';
+      el.style.background = isErr ? 'rgba(239,68,68,.16)' : 'rgba(168,85,247,.16)';
+      el.style.borderColor = isErr ? '#ef4444' : '#a855f7';
+      el.style.color = isErr ? '#fca5a5' : '#e9d5ff';
+      el.textContent = msg;
+    }
+
+    async function post(url, body, okMsg) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: body ? JSON.stringify(body) : undefined
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || JSON.stringify(d));
+        if (okMsg) showToast(okMsg);
+        await refreshAll();
+        return d;
+      } catch (e) { showToast(`Action failed: ${e.message}`, true); }
     }
 
     async function sendLive() {
       const channel = document.getElementById('liveChan').value;
       const text = document.getElementById('liveText').value.trim();
-      await post('api/mock/send', {channel, user: 'U001', text});
-      setTimeout(refreshAll, 450);
+      const rtStatus = document.getElementById('kpiRt').textContent;
+      const note = rtStatus === 'running'
+        ? `Sent live event to #${channel}; streaming to ClickHouse`
+        : `Emitted event to #${channel} while realtime=${rtStatus}; will replay when Resumed`;
+      await post('api/mock/send', {channel, user: 'U001', text}, note);
+      setTimeout(refreshAll, 500);
+    }
+
+    async function previewMinio(key) {
+      try {
+        const d = await fetch(`api/minio/preview?key=${encodeURIComponent(key)}`).then(r => r.json());
+        document.getElementById('minioPreview').textContent = JSON.stringify(d, null, 2);
+      } catch (e) { showToast(`Preview failed: ${e.message}`, true); }
     }
 
     async function loadTimeline() {
@@ -210,11 +245,16 @@
       document.getElementById('logsPre').textContent = (st.logs || []).slice(-40).map(l => `[${l.timestamp.slice(11,19)}] [${l.mode}] ${l.message}`).join('\n');
 
       try {
-        const mf = await fetch('api/minio/files?prefix=slack/').then(r => r.json());
+        const prefix = document.getElementById('minioPrefix').value || 'slack/';
+        const mf = await fetch(`api/minio/files?prefix=${encodeURIComponent(prefix)}`).then(r => r.json());
         const files = mf.files || [];
         document.getElementById('kpiFiles').textContent = files.length;
         document.getElementById('minioBody').innerHTML = files.slice(0, 40).map(f => `
-          <tr><td class="mono">${esc(f.key)}</td><td>${Number(f.size_bytes || 0)} B</td></tr>
+          <tr>
+            <td class="mono">${esc(f.key)}</td>
+            <td>${Number(f.size_bytes || 0)} B</td>
+            <td><button class="sm sec" onclick="previewMinio('${esc(f.key)}')">Preview</button></td>
+          </tr>
         `).join('');
       } catch {}
 

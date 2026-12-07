@@ -93,6 +93,7 @@
   </header>
 
   <main>
+    <div id="toastBar" style="display:none;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:500;border:1px solid var(--border)"></div>
     <section class="kpis">
       <div class="card"><div class="kpi-label">Health</div><div class="kpi-val" id="kpiHealth">...</div></div>
       <div class="card"><div class="kpi-label">Total Jobs</div><div class="kpi-val" id="kpiJobs">0</div></div>
@@ -152,7 +153,21 @@
       <div class="card">
         <h2>
           <span>MinIO File Browser</span>
-          <span class="sub mono">/salesforce/{object}/{org_id}/{date}/</span>
+          <div class="controls">
+            <select id="minioPrefix" onchange="refreshAll()">
+              <option value="salesforce/">All Objects (salesforce/)</option>
+              <option value="salesforce/Account/">Account</option>
+              <option value="salesforce/Contact/">Contact</option>
+              <option value="salesforce/Opportunity/">Opportunity</option>
+              <option value="salesforce/Lead/">Lead</option>
+              <option value="salesforce/Task/">Task</option>
+              <option value="salesforce/Case/">Case</option>
+              <option value="salesforce/Product2/">Product2</option>
+              <option value="salesforce/PricebookEntry/">PricebookEntry</option>
+              <option value="salesforce/Contract/">Contract</option>
+              <option value="salesforce/Asset/">Asset</option>
+            </select>
+          </div>
         </h2>
         <div class="scroll" style="max-height:140px;margin-bottom:10px">
           <table>
@@ -173,81 +188,119 @@
     }
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+    function showToast(msg, isErr = false) {
+      const el = document.getElementById('toastBar');
+      el.style.display = 'block';
+      el.style.background = isErr ? 'rgba(239,68,68,.16)' : 'rgba(56,189,248,.14)';
+      el.style.borderColor = isErr ? '#ef4444' : '#38bdf8';
+      el.style.color = isErr ? '#fca5a5' : '#bae6fd';
+      el.textContent = msg;
+    }
+
     async function api(url, opts) {
       const res = await fetch(url, opts);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+      if (!res.ok) throw new Error(data.detail || data.error || JSON.stringify(data));
       return data;
     }
 
     async function triggerSync() {
-      const org = document.getElementById('orgInput').value.trim() || 'org_wealth_001';
-      const data = await api('api/jobs/trigger', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({org_id: org})
-      });
-      selectedJobId = data.job.job_id;
-      await refreshAll();
+      try {
+        const org = document.getElementById('orgInput').value.trim() || 'org_wealth_001';
+        const data = await api('api/jobs/trigger', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({org_id: org})
+        });
+        selectedJobId = data.job.job_id;
+        showToast(`Triggered Bulk API v2 sync job ${data.job.job_id} for ${org}`);
+        await refreshAll();
+      } catch (e) { showToast(`Trigger failed: ${e.message}`, true); }
     }
 
     async function pauseJob(jobId, ev) {
       ev.stopPropagation();
-      await api(`api/jobs/${encodeURIComponent(jobId)}/pause`, {method: 'POST'});
-      await refreshAll();
+      try {
+        await api(`api/jobs/${encodeURIComponent(jobId)}/pause`, {method: 'POST'});
+        showToast(`Paused job ${jobId} at batch checkpoint`);
+        await refreshAll();
+      } catch (e) { showToast(`Pause failed: ${e.message}`, true); }
     }
 
     async function resumeJob(jobId, ev) {
       ev.stopPropagation();
-      await api(`api/jobs/${encodeURIComponent(jobId)}/resume`, {method: 'POST'});
-      await refreshAll();
+      try {
+        await api(`api/jobs/${encodeURIComponent(jobId)}/resume`, {method: 'POST'});
+        showToast(`Resumed job ${jobId} from saved locator`);
+        await refreshAll();
+      } catch (e) { showToast(`Resume failed: ${e.message}`, true); }
     }
 
     async function toggleRateLimit() {
-      const on = document.getElementById('rateLimitToggle').checked;
-      await api('api/mock/config', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({rate_limit_every: on ? 3 : 0})
-      });
+      try {
+        const on = document.getElementById('rateLimitToggle').checked;
+        await api('api/mock/config', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({rate_limit_every: on ? 3 : 0})
+        });
+        showToast(on ? 'Simulated 429 rate-limit ENABLED (every 3rd request)' : 'Simulated 429 rate-limit DISABLED');
+      } catch (e) { showToast(`Mock config failed: ${e.message}`, true); }
     }
 
     async function selectJob(jobId) {
-      selectedJobId = jobId;
-      document.getElementById('selectedJobLabel').textContent = jobId;
-      const data = await api(`api/jobs/${encodeURIComponent(jobId)}`);
-      const tasksBody = document.getElementById('tasksBody');
-      tasksBody.innerHTML = (data.job.tasks || []).map(t => `
-        <tr>
-          <td class="mono">${esc(t.object_name)}</td>
-          <td><span class="badge badge-${esc(t.status)}">${esc(t.status)}</span></td>
-          <td>${Number(t.rows_extracted || 0)}</td>
-          <td>${Number(t.batch_num || 0)}</td>
-          <td>${Number(t.retry_count || 0)}</td>
-          <td>${Math.round(t.duration_ms || 0)} ms</td>
-        </tr>
-      `).join('');
-      const logs = (data.logs || []).map(l => `[${l.timestamp.slice(11,19)}] [${l.level}] ${l.object_name || 'JOB'}: ${l.message}`).join('\n');
-      document.getElementById('logsPre').textContent = logs || 'No logs yet.';
+      try {
+        selectedJobId = jobId;
+        document.getElementById('selectedJobLabel').textContent = jobId;
+        const data = await api(`api/jobs/${encodeURIComponent(jobId)}`);
+        const tasksBody = document.getElementById('tasksBody');
+        tasksBody.innerHTML = (data.job.tasks || []).map(t => `
+          <tr>
+            <td class="mono">${esc(t.object_name)}</td>
+            <td><span class="badge badge-${esc(t.status)}">${esc(t.status)}</span></td>
+            <td>${Number(t.rows_extracted || 0)}</td>
+            <td>${Number(t.batch_num || 0)}</td>
+            <td>${Number(t.retry_count || 0)}</td>
+            <td>${Math.round(t.duration_ms || 0)} ms</td>
+          </tr>
+        `).join('');
+        const logs = (data.logs || []).map(l => `[${l.timestamp.slice(11,19)}] [${l.level}] ${l.object_name || 'JOB'}: ${l.message}`).join('\n');
+        document.getElementById('logsPre').textContent = logs || 'No logs yet.';
+      } catch (e) { showToast(`Load job failed: ${e.message}`, true); }
     }
 
     async function inspectSelectedTable() {
       const tbl = document.getElementById('chTableSelect').value;
       if (!tbl) return;
-      const data = await api(`api/clickhouse/tables/${encodeURIComponent(tbl)}?limit=15`);
-      document.getElementById('chOutput').textContent = JSON.stringify(data, null, 2);
+      try {
+        const data = await api(`api/clickhouse/tables/${encodeURIComponent(tbl)}?limit=15`);
+        document.getElementById('chOutput').textContent = JSON.stringify(data, null, 2);
+      } catch (e) {
+        document.getElementById('chOutput').textContent = `Error: ${e.message}`;
+        showToast(`Inspect failed: ${e.message}`, true);
+      }
     }
 
     async function runSql() {
       const sql = document.getElementById('chSqlInput').value;
-      const data = await api('api/clickhouse/query', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({sql})
-      });
-      document.getElementById('chOutput').textContent = JSON.stringify(data, null, 2);
+      try {
+        const data = await api('api/clickhouse/query', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({sql})
+        });
+        document.getElementById('chOutput').textContent = JSON.stringify(data, null, 2);
+      } catch (e) {
+        document.getElementById('chOutput').textContent = `SQL Error: ${e.message}`;
+        showToast(`SQL Error: ${e.message}`, true);
+      }
     }
 
     async function previewMinio(key) {
-      const data = await api(`api/minio/preview?key=${encodeURIComponent(key)}`);
-      document.getElementById('minioPreview').textContent = JSON.stringify(data, null, 2);
+      try {
+        const data = await api(`api/minio/preview?key=${encodeURIComponent(key)}`);
+        document.getElementById('minioPreview').textContent = JSON.stringify(data, null, 2);
+      } catch (e) {
+        document.getElementById('minioPreview').textContent = `Preview Error: ${e.message}`;
+        showToast(`Preview failed: ${e.message}`, true);
+      }
     }
 
     async function refreshAll() {
@@ -256,6 +309,13 @@
         document.getElementById('kpiHealth').textContent = h.status.toUpperCase();
         document.getElementById('kpiHealth').style.color = h.status === 'healthy' ? '#4ade80' : '#f87171';
       } catch { document.getElementById('kpiHealth').textContent = 'DOWN'; }
+
+      try {
+        const mc = await fetch('api/mock/config').then(r => r.json());
+        if (typeof mc.rate_limit_every === 'number') {
+          document.getElementById('rateLimitToggle').checked = mc.rate_limit_every > 0;
+        }
+      } catch {}
 
       const jobsData = await api('api/jobs');
       const jobs = jobsData.jobs || [];
@@ -291,7 +351,8 @@
       } catch {}
 
       try {
-        const m = await api('api/minio/browse?prefix=salesforce/');
+        const prefix = document.getElementById('minioPrefix').value || 'salesforce/';
+        const m = await api(`api/minio/browse?prefix=${encodeURIComponent(prefix)}`);
         const files = m.files || [];
         document.getElementById('kpiMinio').textContent = files.length;
         document.getElementById('minioBody').innerHTML = files.slice(0, 60).map(f => `

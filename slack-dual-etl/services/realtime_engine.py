@@ -55,6 +55,7 @@ class RealtimeStreamingEngine:
         self._paused.clear()
         self._active.set()
         self.store.set_mode_status("realtime", "running")
+        self.store.set_channels_status("realtime", "running")
         self._log("Real-time WebSocket/Events streaming engine started")
 
         if not self._ws_thread or not self._ws_thread.is_alive():
@@ -69,6 +70,7 @@ class RealtimeStreamingEngine:
         self._paused.set()
         self.flush_now()
         self.store.set_mode_status("realtime", "paused")
+        self.store.set_channels_status("realtime", "paused")
         self._log("[CHECKPOINT] Real-time streaming paused; high-water marks preserved")
         return self.store.get_mode_status("realtime")
 
@@ -76,6 +78,7 @@ class RealtimeStreamingEngine:
         self._paused.clear()
         self._active.set()
         self.store.set_mode_status("realtime", "running")
+        self.store.set_channels_status("realtime", "running")
         self._log("[CHECKPOINT] Resuming real-time stream; replaying missed events since high-water mark")
         self._catch_up_missed_events()
         if not self._ws_thread or not self._ws_thread.is_alive():

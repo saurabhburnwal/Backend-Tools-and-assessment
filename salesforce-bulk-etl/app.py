@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -45,6 +45,14 @@ clickhouse = ClickHouseService(
 manager = SalesforceIngestionManager(settings, store, minio, clickhouse)
 
 app = FastAPI(title=settings.app_title, version="1.0.0")
+
+
+@app.middleware("http")
+async def apply_forwarded_prefix(request: Request, call_next):
+    prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
+    if prefix:
+        request.scope["root_path"] = prefix
+    return await call_next(request)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -191,6 +199,17 @@ def minio_preview(key: str = Query(...)) -> Dict[str, Any]:
         return minio.preview_file(key)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/mock/config")
+def get_mock_config() -> Dict[str, Any]:
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            r = client.get(f"{settings.sf_instance_url.rstrip('/')}/health")
+            r.raise_for_status()
+            return r.json()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Mock server unreachable: {exc}")
 
 
 @app.post("/api/mock/config")

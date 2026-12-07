@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -41,6 +41,14 @@ historical = HistoricalBackfillEngine(settings, store, minio, clickhouse)
 realtime = RealtimeStreamingEngine(settings, store, minio, clickhouse)
 
 app = FastAPI(title=settings.app_title, version="1.0.0")
+
+
+@app.middleware("http")
+async def apply_forwarded_prefix(request: Request, call_next):
+    prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
+    if prefix:
+        request.scope["root_path"] = prefix
+    return await call_next(request)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 

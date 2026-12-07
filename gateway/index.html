@@ -179,20 +179,23 @@
           body: JSON.stringify({sql})
         });
         const d = await r.json();
-        out.textContent = JSON.stringify(d, null, 2);
+        out.textContent = (!r.ok ? `SQL Error (${r.status}): ${d.detail || JSON.stringify(d)}` : JSON.stringify(d, null, 2));
       } catch (e) {
         out.textContent = 'Query failed: ' + e;
       }
     }
 
     async function seedAndVerifyDemo() {
-      document.getElementById('sqlOut').textContent = 'Triggering Salesforce sync, HubSpot 8-resource sync, and Slack backfill + realtime stream...';
-      await Promise.allSettled([
+      const out = document.getElementById('sqlOut');
+      out.textContent = 'Triggering Salesforce sync, HubSpot 8-resource sync, and Slack backfill + realtime stream...';
+      const results = await Promise.allSettled([
         fetch('salesforce/api/jobs/trigger', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({org_id: 'org_portal_demo'})}),
         fetch('hubspot/api/be2/jobs/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({organizationId: 'hs_portal_demo', accessToken: 'pat-mock-valid'})}),
-        fetch('slack/api/historical/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({reset: false})}),
+        fetch('slack/api/historical/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({reset: true})}),
         fetch('slack/api/realtime/start', {method: 'POST'}),
       ]);
+      const summary = results.map((r, i) => `step_${i + 1}: ${r.status === 'fulfilled' ? r.value.status : r.reason}`).join(', ');
+      out.textContent = `Demo triggered (${summary}). Refreshing metrics in 4s...`;
       setTimeout(() => { refreshPortal(); runSql(); }, 4000);
     }
 
